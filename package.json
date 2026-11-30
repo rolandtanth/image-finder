@@ -1,6 +1,6 @@
 {
   "name": "image-finder",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Installable Android web app: search phone images and PDFs by OCR text, document type, size and format; find duplicates.",
   "scripts": {

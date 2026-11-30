@@ -283,6 +283,17 @@
     return inter / (a.n + b.n - inter) >= 0.5;
   }
 
+  function hexWords(hex) {
+    var out = [];
+    for (var i = 0; i < hex.length; i += 8) out.push(parseInt(hex.substr(i, 8), 16) >>> 0);
+    return out;
+  }
+  function pop32(v) {
+    v = v - ((v >>> 1) & 0x55555555);
+    v = (v & 0x33333333) + ((v >>> 2) & 0x33333333);
+    return Math.imul((v + (v >>> 4)) & 0x0F0F0F0F, 0x01010101) >>> 24;
+  }
+
   // Groups duplicates. items: [{id, sha, dhash, width, height, size, ocrText}]
   // threshold: max Hamming distance for "similar" on a 64-bit scale (0 = exact only);
   // scaled up automatically for longer hashes.
@@ -302,17 +313,26 @@
     // similar by dhash (skip tiny/blank hashes)
     if (threshold > 0) {
       var hashed = items.filter(function (it) { return it.dhash && !/^(0+|f+)$/.test(it.dhash); });
-      var words = {};
-      hashed.forEach(function (it) { words[it.id] = wordSet(it); });
+      var words = {}, hw = {}, ratio = {};
+      hashed.forEach(function (it) {
+        words[it.id] = wordSet(it);
+        hw[it.id] = hexWords(it.dhash);
+        ratio[it.id] = it.width && it.height ? it.width / it.height : 1;
+      });
+      // sort by shape so we only compare pictures with nearly the same width/height ratio
+      hashed.sort(function (a, b) { return ratio[a.id] - ratio[b.id]; });
       for (var i = 0; i < hashed.length; i++) {
+        var a = hashed[i], ra = ratio[a.id], wa = hw[a.id];
+        var limit = threshold * (a.dhash.length / 16);
         for (var j = i + 1; j < hashed.length; j++) {
-          var a = hashed[i], b = hashed[j];
+          var b = hashed[j], rb = ratio[b.id];
+          if ((rb - ra) / rb > 0.12) break; // sorted: everything after is even wider
           if (a.sha && a.sha === b.sha) continue;
-          if (a.width && b.width && a.height && b.height) {
-            var ra = a.width / a.height, rb = b.width / b.height;
-            if (Math.abs(ra - rb) / Math.max(ra, rb) > 0.12) continue; // different shape
-          }
-          if (hamming(a.dhash, b.dhash) <= threshold * (a.dhash.length / 16) && textSimilar(words[a.id], words[b.id])) union(a.id, b.id);
+          var wb = hw[b.id];
+          if (wb.length !== wa.length) continue;
+          var d = 0;
+          for (var k = 0; k < wa.length && d <= limit; k++) d += pop32((wa[k] ^ wb[k]) >>> 0);
+          if (d <= limit && textSimilar(words[a.id], words[b.id])) union(a.id, b.id);
         }
       }
     }
@@ -364,12 +384,20 @@
       (item.tags || []).join(' '), item.aiSummary, item.format, (item.dates || []).join(' ')].join(' \n '));
   }
 
+  // filler words from spoken searches ("search for nxgenz invoices", "show me the grab receipts")
+  var STOP = {};
+  ('search find show look looking get give me my mine the a an for of in on at to with from please all any some and ' +
+    'i want need can you could would like those these that this which where is are was were image images picture pictures pic pics file files')
+    .split(' ').forEach(function (w) { STOP[w] = 1; });
+
   function parseQuery(q) {
     var terms = [];
     var phrases = [];
     var s = String(q || '');
     s = s.replace(/"([^"]+)"/g, function (_, p) { phrases.push(normalize(p)); return ' '; });
-    tokenize(s).forEach(function (t) { if (t.length) terms.push(t); });
+    var all = tokenize(s);
+    all.forEach(function (t) { if (t.length && !STOP[t]) terms.push(t); });
+    if (!terms.length && !phrases.length && all.length) terms = all; // query was only filler words: use them as typed
     return { terms: terms, phrases: phrases };
   }
 
@@ -444,6 +472,12 @@
     return arr;
   }
 
+  // Android keeps thumbnail caches and trash in hidden folders (DCIM/.thumbnails, .trashed-...): skip them
+  function isHiddenPath(relPath, name) {
+    var p = String(relPath || '') + '/' + String(name || '');
+    return /(^|\/)\.[^\/]+/.test(p) || /(^|\/)\.?thumbnails?(\/|$)/i.test(p);
+  }
+
   // ---------- export ----------
   function csvCell(v) {
     var s = v === null || v === undefined ? '' : String(v);
@@ -471,7 +505,7 @@
     extractDocNumber: extractDocNumber, analyze: analyze, dhashFromGray: dhashFromGray, hamming: hamming,
     groupDuplicates: groupDuplicates, editDistanceAtMost1: editDistanceAtMost1, searchText: searchText,
     parseQuery: parseQuery, scoreItem: scoreItem, passesFilters: passesFilters, sortItems: sortItems, toCSV: toCSV,
-    currencyCode: currencyCode
+    currencyCode: currencyCode, isHiddenPath: isHiddenPath
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Core = api;

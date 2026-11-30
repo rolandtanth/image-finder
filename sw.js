@@ -4,7 +4,7 @@
  * - Share target: images shared from Gallery are put in the "inbox" store for the app to pick up.
  * No user data is ever sent anywhere by this worker.
  */
-var VERSION = '1.0.0+202611300621';
+var VERSION = '1.0.1+202611300631';
 var SHELL = 'if-shell-' + VERSION;
 var LIBS = 'if-libs-v1';
 var SHELL_FILES = ['./', 'index.html', 'styles.css', 'core.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];

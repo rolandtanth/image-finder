@@ -2,8 +2,8 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.0.0';
-  var BUILD = '202611300621';
+  var APP_VERSION = '1.0.1';
+  var BUILD = '202611300631';
   var C = window.Core;
 
   var CDN = {
@@ -12,7 +12,8 @@
     pdfWorker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'
   };
   var THUMB_PX = 320;
-  var PREVIEW_PX = 1800;
+  var PREVIEW_PX = 1800;        // documents: sharp enough for OCR and reading
+  var PREVIEW_PHOTO_PX = 1024;  // ordinary photos: smaller to save phone storage
   var PAGE_SIZE = 60;
   var MAX_PDF_KEEP = 15 * 1048576;
 
@@ -52,6 +53,8 @@
   var items = [];
   var byId = {};
   var searchCache = {};
+  var dataVersion = 0;          // bumps on every change; duplicate groups are recomputed only when it moves
+  var seenKeys = {};            // name|size|date of files already in the list (skip without re-reading)
   var thumbUrls = {};
   var ui = { view: 'search', type: 'All', formats: [], size: '', from: '', to: '', shown: PAGE_SIZE, detailId: null };
   var queue = { running: false, paused: false, done: 0, total: 0, label: '' };
@@ -64,8 +67,10 @@
     clearTimeout(toast._t); toast._t = setTimeout(function () { t.hidden = true; }, ms || 2600);
   }
 
+  function fileKey(name, size, lastModified) { return name + '|' + size + '|' + (lastModified || 0); }
   function saveItem(it) {
     byId[it.id] = it;
+    dataVersion++;
     delete searchCache[it.id];
     return idbPut('items', it);
   }
@@ -136,7 +141,7 @@
       if (mx > 195 && (mx - mn) < 40) bright++;
     }
     var brightFrac = bright / n, sat = satSum / n;
-    return { dhash: C.dhashFromGray(gray, 16, 16), docLike: (brightFrac > 0.35 && sat < 0.22) || sat < 0.08 };
+    return { dhash: C.dhashFromGray(gray, 16, 16), docLike: (brightFrac > 0.28 && sat < 0.28) || sat < 0.08 };
   }
 
   function sha256(buf) {
@@ -192,8 +197,11 @@
 
   // ---------- adding files ----------
   function addFiles(fileList, source) {
+    var hidden = 0;
     var files = Array.prototype.filter.call(fileList || [], function (f) {
-      return /^image\//.test(f.type) || f.type === 'application/pdf' || /\.(jpe?g|png|webp|gif|heic|heif|bmp|avif|tiff?|pdf)$/i.test(f.name);
+      var ok = /^image\//.test(f.type) || f.type === 'application/pdf' || /\.(jpe?g|png|webp|gif|heic|heif|bmp|avif|tiff?|pdf)$/i.test(f.name);
+      if (ok && C.isHiddenPath(f.webkitRelativePath, f.name)) { hidden++; return false; }
+      return ok;
     });
     if (!files.length) { toast('No images or PDFs in that selection'); return Promise.resolve(); }
     closeSheets();
@@ -204,7 +212,7 @@
       chain = chain.then(function () {
         return ingest(f, source).then(function (r) { if (r === 'skip') skipped++; else added++; })
           .catch(function (e) { failed++; console.warn(f.name, e); })
-          .then(function () { tick(); if ((queue.done % 8) === 0) scheduleRender(); });
+          .then(function () { tick(); if ((queue.done % 25) === 0) scheduleRender(); });
       });
     });
     return chain.then(function () {
@@ -212,6 +220,7 @@
       var msg = added + ' added';
       if (skipped) msg += ', ' + skipped + ' already in list';
       if (failed) msg += ', ' + failed + ' could not be read';
+      if (hidden) msg += ', ' + hidden + ' thumbnail/trash files ignored';
       toast(msg, 3500);
       render();
       runQueue();
@@ -219,10 +228,10 @@
   }
 
   function ingest(file, source) {
+    if (seenKeys[fileKey(file.name, file.size, file.lastModified)]) return Promise.resolve('skip');
     return file.arrayBuffer().then(function (buf) {
       return sha256(buf).then(function (sha) {
-        var dup = sha && items.find(function (x) { return x.sha === sha && x.name === file.name; });
-        if (dup) return 'skip';
+        if (sha && seenKeys['sha|' + sha + '|' + file.name]) return 'skip';
         var rel = file.webkitRelativePath || '';
         var it = {
           id: uid(), name: file.name, folder: rel ? rel.split('/').slice(0, -1).join('/') : (source === 'shared' ? 'Shared to app' : source === 'camera' ? 'Camera' : ''),
@@ -235,11 +244,17 @@
         var work = isPdf ? ingestPdf(it, buf, file) : ingestImage(it, file);
         return work.then(function (blobs) {
           items.push(it);
+          rememberKeys(it);
           applyAnalysis(it); // uses PDF text if any, otherwise name-based type until OCR runs
           return idbPut('blobs', Object.assign({ id: it.id }, blobs)).then(function () { return saveItem(it); });
         });
       });
     });
+  }
+
+  function rememberKeys(it) {
+    seenKeys[fileKey(it.name, it.size, it.lastModified)] = 1;
+    if (it.sha) seenKeys['sha|' + it.sha + '|' + it.name] = 1;
   }
 
   function ingestImage(it, file) {
@@ -248,10 +263,10 @@
       it.width = d.w; it.height = d.h;
       var fp = fingerprint(src);
       it.dhash = fp.dhash; it.docLike = fp.docLike || /screenshot|scan|receipt|invoice|doc/i.test(it.name);
-      var big = drawScaled(src, PREVIEW_PX);
+      var big = drawScaled(src, it.docLike ? PREVIEW_PX : PREVIEW_PHOTO_PX);
       var small = drawScaled(src, THUMB_PX);
       if (src.close) src.close();
-      return Promise.all([canvasBlob(small, 0.72), canvasBlob(big, 0.85)]).then(function (b) {
+      return Promise.all([canvasBlob(small, 0.72), canvasBlob(big, it.docLike ? 0.85 : 0.75)]).then(function (b) {
         if (settings.ocrMode === 'off' || (settings.ocrMode === 'docs' && !it.docLike)) it.ocrStatus = 'skipped';
         return { thumb: b[0], preview: b[1] };
       });
@@ -431,6 +446,7 @@
   function setProgressText(t) { $('progressText').textContent = t; }
   function endWork() {
     $('progress').hidden = true;
+    setTimeout(render, 50);
     if (wake) { wake.release().catch(function () {}); wake = null; }
   }
 
@@ -549,16 +565,25 @@
   }
 
   // duplicates
-  function dupeGroups(level) {
-    return C.groupDuplicates(items, level === undefined ? settings.dupeLevel : level);
+  var dupeCache = {};
+  function busy() { return queue.running || !$('progress').hidden; }
+  // allowStale: while adding/reading thousands of files, reuse the last result instead of recomputing
+  function dupeGroups(level, allowStale) {
+    if (level === undefined) level = settings.dupeLevel;
+    var c = dupeCache[level];
+    if (c && (c.ver === dataVersion || (allowStale && busy()))) return c.groups;
+    var groups = C.groupDuplicates(items, level);
+    dupeCache[level] = { ver: dataVersion, groups: groups };
+    return groups;
   }
   function updateDupeBadge() {
-    var n = dupeGroups(5).length;
+    if (busy() && !dupeCache[5]) return;
+    var n = dupeGroups(5, true).length;
     var b = $('dupeBadge'); b.hidden = !n; b.textContent = n;
   }
   function renderDupes() {
     document.querySelectorAll('#dupeLevel button').forEach(function (b) { b.classList.toggle('on', +b.dataset.v === settings.dupeLevel); });
-    var groups = dupeGroups();
+    var groups = dupeGroups(undefined, true);
     var waste = groups.reduce(function (s, g) { return s + g.waste; }, 0);
     var extra = groups.reduce(function (s, g) { return s + g.items.length - 1; }, 0);
     $('dupeSummary').textContent = groups.length ? groups.length + ' groups · ' + extra + ' extra copies · ' + C.formatBytes(waste) + ' could be freed' : (items.length ? 'No duplicates found 🎉' : 'Add images first');
@@ -620,7 +645,7 @@
       ['Added', new Date(it.addedAt).toLocaleString()],
       ['Text', it.ocrStatus === 'done' ? (it.textSource === 'pdf' ? 'from PDF' : it.textSource === 'ai' ? 'Smart AI read' : 'OCR' + (it.ocrConfidence ? ' · ' + it.ocrConfidence + '% sure' : '')) : it.ocrStatus === 'pending' ? 'waiting to be read' : it.ocrStatus === 'skipped' ? 'not read (setting)' : 'could not read this image']
     ];
-    var dupes = dupeGroups(5).find(function (g) { return g.items.some(function (x) { return x.id === it.id; }); });
+    var dupes = dupeGroups(5, true).find(function (g) { return g.items.some(function (x) { return x.id === it.id; }); });
     if (dupes) rows.push(['Duplicates', (dupes.items.length - 1) + ' other cop' + (dupes.items.length > 2 ? 'ies' : 'y') + (dupes.keep === it.id ? ' · this is the best one' : '')]);
     if (it.aiError) rows.push(['AI note', it.aiError]);
     $('dFacts').innerHTML = rows.filter(function (r) { return r[1]; }).map(function (r) { return '<dt>' + r[0] + '</dt><dd>' + esc(r[1]) + '</dd>'; }).join('');
@@ -641,6 +666,9 @@
   }
 
   function removeItem(id) {
+    var gone = byId[id];
+    if (gone) { delete seenKeys[fileKey(gone.name, gone.size, gone.lastModified)]; delete seenKeys['sha|' + gone.sha + '|' + gone.name]; }
+    dataVersion++;
     items = items.filter(function (x) { return x.id !== id; });
     delete byId[id]; delete searchCache[id];
     if (thumbUrls[id]) { URL.revokeObjectURL(thumbUrls[id]); delete thumbUrls[id]; }
@@ -805,7 +833,7 @@
       var b = this;
       if (b.dataset.armed) {
         Promise.all([idbClear('items'), idbClear('blobs')]).then(function () {
-          items = []; byId = {}; searchCache = {};
+          items = []; byId = {}; searchCache = {}; seenKeys = {}; dataVersion++;
           Object.keys(thumbUrls).forEach(function (k) { URL.revokeObjectURL(thumbUrls[k]); }); thumbUrls = {};
           delete b.dataset.armed; b.textContent = 'Clear everything'; toast('Cleared. Your phone files are untouched.'); render();
         });
@@ -912,7 +940,7 @@
     registerSW();
     idbGetAll('items').then(function (rows) {
       items = rows; byId = {};
-      rows.forEach(function (r) { byId[r.id] = r; if (r.aiPending) r.aiPending = false; });
+      rows.forEach(function (r) { byId[r.id] = r; rememberKeys(r); if (r.aiPending) r.aiPending = false; });
       render();
       return checkInbox();
     }).then(function () {

@@ -145,3 +145,33 @@ test('sorting and CSV export', () => {
   assert.ok(csv.split('\n')[1].startsWith('"x, ""y"".jpg"'));
   assert.ok(csv.includes('hi there'));
 });
+
+test('spoken searches ignore filler words', () => {
+  const inv = Object.assign({ name: 'IMG_2201.jpg', ocrText: INVOICE }, C.analyze(INVOICE, 'IMG_2201.jpg'));
+  const p = C.parseQuery('Search for nxgenz invoices.');
+  assert.deepEqual(p.terms, ['nxgenz', 'invoices']);
+  assert.ok(C.scoreItem(inv, p) > 0);
+  assert.ok(C.scoreItem(inv, C.parseQuery('show me the eastland invoice')) > 0);
+  assert.deepEqual(C.parseQuery('the').terms, ['the']); // only filler: keep as typed
+});
+
+test('hidden Android folders (thumbnails, trash) are skipped', () => {
+  assert.ok(C.isHiddenPath('DCIM/.thumbnails', '123.jpg'));
+  assert.ok(C.isHiddenPath('DCIM/Camera/.trashed-1700000000-IMG_1.jpg', ''));
+  assert.ok(C.isHiddenPath('', '.nomedia'));
+  assert.ok(!C.isHiddenPath('DCIM/Camera', 'IMG_1.jpg'));
+  assert.ok(!C.isHiddenPath('', 'IMG_1.jpg'));
+});
+
+test('duplicate check stays fast with 6,500 photos', () => {
+  let seed = 7;
+  const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0);
+  const hex = () => Array.from({ length: 8 }, () => rnd().toString(16).padStart(8, '0')).join('');
+  const items = Array.from({ length: 6500 }, (_, i) => ({ id: 'p' + i, sha: 's' + i, dhash: hex(), width: 4000, height: 3000, size: 3e6 }));
+  items.push({ id: 'copy', sha: 's1', dhash: items[1].dhash, width: 4000, height: 3000, size: 3e6 });
+  const t0 = Date.now();
+  const g = C.groupDuplicates(items, 5);
+  const ms = Date.now() - t0;
+  assert.equal(g.length, 1);
+  assert.ok(ms < 4000, 'took ' + ms + ' ms');
+});
