@@ -1,0 +1,29 @@
+{
+  "name": "Image Finder",
+  "short_name": "Image Finder",
+  "description": "Search phone images and PDFs by text (OCR), type, size and format, and find duplicates.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f2a4a",
+  "theme_color": "#0f2a4a",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Add images", "short_name": "Add", "url": "./?add=1", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Duplicates", "short_name": "Duplicates", "url": "./?view=dupes", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+  ],
+  "share_target": {
+    "action": "./share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [{ "name": "files", "accept": ["image/*", "application/pdf", ".jpg", ".jpeg", ".png", ".webp", ".pdf"] }]
+    }
+  }
+}

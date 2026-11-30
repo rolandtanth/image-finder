@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Image Finder</title>
+<meta name="description" content="Search your phone images and PDFs by text (OCR), type, size and format, and find duplicates. Everything stays on your phone.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0f2a4a">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <img src="icon-192.png" alt="" width="28" height="28">
+    <div>
+      <h1>Image Finder</h1>
+      <div class="sub" id="libLine">No images yet</div>
+    </div>
+  </div>
+  <button class="icon-btn" id="installTop" data-install hidden title="Install app">📲</button>
+</header>
+
+<div class="progress" id="progress" hidden>
+  <div class="progress-text"><span id="progressText">Reading…</span> <button class="link" id="pauseBtn">Pause</button></div>
+  <div class="bar"><div id="progressBar"></div></div>
+</div>
+
+<main>
+  <!-- SEARCH -->
+  <section id="view-search" class="view active">
+    <div class="searchbox">
+      <span class="search-ico">🔍</span>
+      <input id="q" type="search" placeholder="Search text, vendor, amount, file name…" autocomplete="off" enterkeyhint="search">
+      <button class="icon-btn mic" id="micBtn" title="Voice search">🎤</button>
+    </div>
+    <div class="chips" id="typeChips"></div>
+    <div class="toolbar">
+      <span id="resultLine" class="muted"></span>
+      <div class="toolbar-right">
+        <select id="sortSel" aria-label="Sort">
+          <option value="newest">Newest added</option>
+          <option value="filedate">File date</option>
+          <option value="largest">Largest first</option>
+          <option value="smallest">Smallest first</option>
+          <option value="pixels">Most pixels</option>
+          <option value="amount">Highest amount</option>
+          <option value="name">Name A–Z</option>
+        </select>
+        <button class="btn small ghost" id="filterBtn">Filters<span id="filterCount"></span></button>
+      </div>
+    </div>
+    <div id="results" class="grid"></div>
+    <button class="btn ghost wide" id="moreBtn" hidden>Show more</button>
+    <div id="emptyState" class="empty" hidden>
+      <div class="empty-ico">🖼️</div>
+      <h2>Add your first images</h2>
+      <p>Pick photos, screenshots, WhatsApp images or PDFs. The app reads the text in them, so you can search for things like <b>invoice eastland</b>, <b>412.50</b> or <b>grab november</b>.</p>
+      <button class="btn primary" data-add>＋ Add images</button>
+      <p class="muted small">Tip: in Gallery you can also tap <b>Share → Image Finder</b>.</p>
+    </div>
+  </section>
+
+  <!-- DUPLICATES -->
+  <section id="view-dupes" class="view">
+    <div class="card">
+      <div class="row between">
+        <div>
+          <h2>Duplicates</h2>
+          <div class="muted" id="dupeSummary">—</div>
+        </div>
+      </div>
+      <label class="muted small" for="dupeLevel">How alike?</label>
+      <div class="seg" id="dupeLevel">
+        <button data-v="0">Exact copies</button>
+        <button data-v="5" class="on">Very similar</button>
+        <button data-v="10">Similar</button>
+      </div>
+      <p class="muted small">The best copy (highest resolution) is marked <b>Keep</b>. This app can't delete files from your phone: use the file name and folder shown to delete extras in Gallery or Files, then tap <b>Remove from list</b>.</p>
+    </div>
+    <div id="dupeGroups"></div>
+  </section>
+
+  <!-- MORE -->
+  <section id="view-more" class="view">
+    <div class="card">
+      <h2>Library</h2>
+      <div id="stats"></div>
+    </div>
+    <div class="card">
+      <h2>Reading text (OCR)</h2>
+      <label class="field">Languages
+        <select id="langSel">
+          <option value="eng">English</option>
+          <option value="eng+chi_sim">English + Chinese (simplified)</option>
+          <option value="eng+chi_tra">English + Chinese (traditional)</option>
+          <option value="eng+tha">English + Thai</option>
+          <option value="eng+ind">English + Indonesian</option>
+          <option value="eng+vie">English + Vietnamese</option>
+        </select>
+      </label>
+      <label class="field">Which images to read
+        <select id="ocrMode">
+          <option value="all">All images (documents first)</option>
+          <option value="docs">Only ones that look like documents</option>
+          <option value="off">Off (size, format and duplicates only)</option>
+        </select>
+      </label>
+      <button class="btn ghost" id="rereadBtn">Read again with these settings</button>
+    </div>
+    <div class="card">
+      <h2>Smart AI read <span class="tag">optional</span></h2>
+      <p class="muted small">Uses Google Gemini to read each document properly: vendor, date, total, invoice number and a one-line summary. Needs your own Gemini API key, which is kept only on this phone. Only the image you choose is sent to Google.</p>
+      <label class="field">Gemini API key
+        <input id="aiKey" type="password" placeholder="Paste key (AIza…)" autocomplete="off">
+      </label>
+      <label class="field">Model
+        <input id="aiModel" type="text" placeholder="gemini-2.5-flash">
+      </label>
+      <label class="check"><input type="checkbox" id="aiAuto"> Run automatically on invoices, receipts and other documents</label>
+      <div class="row gap">
+        <button class="btn ghost" id="aiSave">Save</button>
+        <button class="btn ghost" id="aiAllBtn">AI read all documents now</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Export</h2>
+      <div class="row gap wrap">
+        <button class="btn ghost" id="csvBtn">Export list (CSV)</button>
+        <button class="btn ghost" id="csvDocsBtn">Export invoices &amp; receipts (CSV)</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>App</h2>
+      <button class="btn primary" data-install id="installMore">📲 Install app on this phone</button>
+      <p class="muted small" id="installNote"></p>
+      <p class="muted small">Version <span id="verLine"></span>. Updates install automatically when you open the app.</p>
+      <button class="btn danger ghost" id="clearBtn">Clear everything</button>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs">
+  <button data-view="search" class="on"><span>🔍</span>Search</button>
+  <button class="add-tab" data-add><span>＋</span>Add</button>
+  <button data-view="dupes"><span>🧬</span>Duplicates<i id="dupeBadge" hidden></i></button>
+  <button data-view="more"><span>⚙️</span>More</button>
+</nav>
+
+<!-- Add sheet -->
+<div class="sheet-bg" id="addSheet" hidden>
+  <div class="sheet">
+    <h2>Add images or PDFs</h2>
+    <button class="btn primary wide" id="pickFiles">🖼️ Choose images / PDFs</button>
+    <button class="btn ghost wide" id="pickFolder">📁 Choose a whole folder</button>
+    <button class="btn ghost wide" id="pickCamera">📷 Take a photo</button>
+    <p class="muted small">In the picker, long-press one image, then tap <b>Select all</b> to add a whole folder (Screenshots, WhatsApp Images, Downloads).</p>
+    <button class="link wide" data-close>Cancel</button>
+  </div>
+</div>
+<input type="file" id="fileInput" accept="image/*,application/pdf" multiple hidden>
+<input type="file" id="folderInput" webkitdirectory multiple hidden>
+<input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
+
+<!-- Filters sheet -->
+<div class="sheet-bg" id="filterSheet" hidden>
+  <div class="sheet">
+    <h2>Filters</h2>
+    <div class="label">Format</div>
+    <div class="chips wrap" id="formatChips"></div>
+    <div class="label">File size</div>
+    <div class="seg" id="sizeSeg">
+      <button data-v="" class="on">Any</button>
+      <button data-v="tiny">&lt;100 KB</button>
+      <button data-v="small">100 KB–1 MB</button>
+      <button data-v="medium">1–5 MB</button>
+      <button data-v="large">&gt;5 MB</button>
+    </div>
+    <div class="label">Date (document date, or file date)</div>
+    <div class="row gap">
+      <input type="date" id="fromDate" aria-label="From">
+      <input type="date" id="toDate" aria-label="To">
+    </div>
+    <div class="row gap end">
+      <button class="btn ghost" id="clearFilters">Clear</button>
+      <button class="btn primary" data-close>Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- Detail -->
+<div class="detail" id="detail" hidden>
+  <div class="detail-top">
+    <button class="icon-btn" data-close aria-label="Back">←</button>
+    <div class="detail-title" id="dTitle"></div>
+    <button class="icon-btn" id="dShare" title="Share">📤</button>
+  </div>
+  <div class="detail-body">
+    <img id="dImg" alt="">
+    <div class="facts" id="dFacts"></div>
+    <div class="label">Tags</div>
+    <div class="row gap"><input id="dTagInput" placeholder="Add a tag, e.g. claim Nov, NorrDia" enterkeyhint="done"><button class="btn small ghost" id="dTagAdd">Add</button></div>
+    <div class="chips wrap" id="dTags"></div>
+    <div class="row between"><div class="label">Text found in image</div><button class="link" id="dCopy">Copy text</button></div>
+    <pre id="dText" class="ocr"></pre>
+    <div class="row gap wrap">
+      <button class="btn ghost" id="dReread">Read text again</button>
+      <button class="btn ghost" id="dAI">✨ Smart AI read</button>
+      <button class="btn danger ghost" id="dRemove">Remove from list</button>
+    </div>
+  </div>
+</div>
+
+<!-- Install card -->
+<div class="install-card" id="installCard" hidden>
+  <img src="icon-192.png" alt="" width="40" height="40">
+  <div class="install-text"><b>Install Image Finder</b><span id="installHint">Get it on your home screen with its own icon.</span></div>
+  <button class="btn primary small" id="installBtn">Install</button>
+  <button class="link small" id="installLater">Not now</button>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
